@@ -4,7 +4,6 @@ package core_test
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -55,9 +54,7 @@ func TestCoreVersionSelection(t *testing.T) {
 				require.IsType(t, &core_6.Core{}, c)
 			}
 			require.Equal(t, fmt.Sprintf("%d.1.2", major), c.GetVersion())
-			path := filepath.Join(t.TempDir(), "model.moc3")
-			require.NoError(t, os.WriteFile(path, []byte{1}, 0600))
-			m, err := c.LoadMoc(path)
+			m, err := c.LoadMoc([]byte{1})
 			require.NoError(t, err)
 			require.NotZero(t, m.ModelPtr)
 			require.Equal(t, []int{1, 0}, c.GetSortedDrawableIndices(m.ModelPtr))
@@ -83,17 +80,15 @@ func TestCore6Offscreens(t *testing.T) {
 		t.Run(fmt.Sprintf("count=%d", count), func(t *testing.T) {
 			c, err := core.NewCore(buildCoreLibrary(t, 6, count))
 			require.NoError(t, err)
-			path := filepath.Join(t.TempDir(), "model.moc3")
-			require.NoError(t, os.WriteFile(path, []byte{1}, 0600))
-			m, err := c.LoadMoc(path)
+			m, err := c.LoadMoc([]byte{1})
 			if count < 0 {
 				require.ErrorContains(t, err, "failed to get Core 6 offscreen count")
 			} else {
 				require.ErrorContains(t, err, "offscreen composition is not supported")
 			}
 			require.Zero(t, m.ModelPtr)
-			_, err = c.LoadMoc(filepath.Join(t.TempDir(), "missing.moc3"))
-			require.ErrorIs(t, err, os.ErrNotExist)
+			_, err = c.LoadMoc(nil)
+			require.ErrorContains(t, err, "moc3 is empty")
 		})
 	}
 }

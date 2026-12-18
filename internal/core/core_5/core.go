@@ -2,7 +2,6 @@ package core
 
 import (
 	"fmt"
-	"os"
 	"unsafe"
 
 	"github.com/aethiopicuschan/cubism-go/internal/core/drawable"
@@ -94,12 +93,14 @@ func NewCoreWithRenderOrders(lib uintptr, renderOrdersSymbol string) (c *Core, e
 }
 
 // Load moc3 and return moc.Moc
-func (c *Core) LoadMoc(path string) (moc moc.Moc, err error) {
-	// Read the moc3
-	moc.MocBuffer, err = os.ReadFile(path)
-	if err != nil {
+func (c *Core) LoadMoc(buf []byte) (moc moc.Moc, err error) {
+	if len(buf) == 0 {
+		err = fmt.Errorf("moc3 is empty")
 		return
 	}
+	// csmReviveMocInPlace requires csmAlignofMoc (64) byte alignment.
+	moc.MocBuffer = alignedBytes(len(buf), 64)
+	copy(moc.MocBuffer, buf)
 	// Check the consistency
 	consistency := c.csmHasMocConsistency(uintptr(unsafe.Pointer(&moc.MocBuffer[0])), uint(len(moc.MocBuffer)))
 	if consistency != 1 {
@@ -119,7 +120,7 @@ func (c *Core) LoadMoc(path string) (moc moc.Moc, err error) {
 		return
 	}
 	// Initialize the model
-	moc.ModelBuffer = make([]byte, size)
+	moc.ModelBuffer = alignedBytes(int(size), 16)
 	moc.ModelPtr = c.csmInitializeModelInPlace(moc.MocPtr, uintptr(unsafe.Pointer(&moc.ModelBuffer[0])), size)
 	if moc.ModelPtr == 0 {
 		err = fmt.Errorf("failed to initialize model")
@@ -342,4 +343,15 @@ func (c *Core) GetCanvasInfo(modelPtr uintptr) (size drawable.Vector2, origin dr
 func (c *Core) Update(modelPtr uintptr) {
 	c.csmResetDrawableDynamicFlags(modelPtr)
 	c.csmUpdateModel(modelPtr)
+}
+
+// alignedBytes returns a size-byte slice whose first element is aligned to
+// align bytes, as the Core requires for moc and model memory.
+func alignedBytes(size, align int) []byte {
+	buf := make([]byte, size+align-1)
+	offset := 0
+	if rem := int(uintptr(unsafe.Pointer(&buf[0])) % uintptr(align)); rem != 0 {
+		offset = align - rem
+	}
+	return buf[offset : offset+size : offset+size]
 }
