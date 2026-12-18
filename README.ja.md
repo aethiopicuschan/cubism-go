@@ -15,7 +15,7 @@ go get -u github.com/aethiopicuschan/cubism-go
 ## 動作に必要なもの
 
 - Go 1.27.1以降
-- cubism coreの動的ライブラリ
+- cubism coreの動的ライブラリ(js/wasmではCubism Core for Web)
 - Live2Dモデル
 
 Core 5.x・6.xはライブラリのバージョンから自動選択されます。
@@ -39,6 +39,28 @@ exampleディレクトリにサンプルコードがあります。おおむね�
   - 音声再生を無効化する実装
 
 こちらも自身で実装することが可能です。
+
+## WebAssembly
+
+js/wasmでは、動的ライブラリの代わりにCubism Core for Web(Cubism SDK for Webの
+`live2dcubismcore.js`)を呼び出します。Goのプログラムを起動する前に読み込み、
+`NewCubism`には`""`(またはグローバルオブジェクトの名前。既定は`Live2DCubismCore`)を渡してください。
+
+```html
+<script src="live2dcubismcore.min.js"></script>
+<script src="wasm_exec.js"></script>
+```
+
+ブラウザにはOSのファイルシステムが無いため、`embed.FS`などの`fs.FS`から`LoadModelFS`で
+モデルを読み込んでください。`renderer/ebitengine`パッケージはテクスチャも同じ`fs.FS`から読み込みます。
+
+```go
+c, err := cubism.NewCubism("")
+m, err := c.LoadModelFS(models, "Haru/Haru.model3.json")
+```
+
+このモデルのモーションの音声は`Cubism.LoadSoundFS`で読み込みます。`sound/normal`と
+`sound/delay`はjs/wasm向けにはビルドできません。
 
 ## 開発時のこと
 

@@ -83,8 +83,14 @@ func NewRenderer(model *cubism.Model, opts ...func(*RendererOption)) (r *Rendere
 	}
 	m := make(map[string]*ebiten.Image)
 	ts := model.GetTextures()
+	fsys := model.GetFS()
 	for _, t := range ts {
-		img, _, err := ebitenutil.NewImageFromFile(t)
+		var img *ebiten.Image
+		if fsys != nil {
+			img, _, err = ebitenutil.NewImageFromFileSystem(fsys, t)
+		} else {
+			img, _, err = ebitenutil.NewImageFromFile(t)
+		}
 		if err != nil {
 			return nil, err
 		}

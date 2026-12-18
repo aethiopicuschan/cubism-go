@@ -2,6 +2,7 @@ package cubism
 
 import (
 	"fmt"
+	"io/fs"
 	"slices"
 
 	"github.com/aethiopicuschan/cubism-go/internal/blink"
@@ -30,6 +31,7 @@ type Model struct {
 	drawables     []Drawable
 	drawablesMap  map[string]Drawable
 	hitAreas      []model.HitArea
+	fsys          fs.FS
 	// Not exposed externally
 	groups   []model.Group
 	physics  model.PhysicsJson
@@ -62,6 +64,12 @@ func (m *Model) GetOpacity() float32 {
 // Get the path of a texture image
 func (m *Model) GetTextures() []string {
 	return m.textures
+}
+
+// Get the file system the model was loaded from with [Cubism.LoadModelFS],
+// or nil for a model loaded with [Cubism.LoadModel], whose paths are OS paths
+func (m *Model) GetFS() fs.FS {
+	return m.fsys
 }
 
 // Get the sorted drawing order indices
