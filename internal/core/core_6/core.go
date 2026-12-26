@@ -25,8 +25,8 @@ func NewCore(lib uintptr) (*Core, error) {
 	return c, nil
 }
 
-func (c *Core) LoadMoc(path string) (moc.Moc, error) {
-	m, err := c.Core.LoadMoc(path)
+func (c *Core) LoadMoc(buf []byte) (moc.Moc, error) {
+	m, err := c.Core.LoadMoc(buf)
 	if err != nil {
 		return m, err
 	}

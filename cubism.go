@@ -2,7 +2,9 @@ package cubism
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
+	pathpkg "path"
 	"path/filepath"
 
 	"github.com/aethiopicuschan/cubism-go/internal/core"
@@ -19,6 +21,8 @@ type Cubism struct {
 	core core.Core
 	// A function to load audio files
 	LoadSound func(fp string) (s sound.Sound, err error)
+	// A function to load audio files for models loaded with LoadModelFS
+	LoadSoundFS func(fsys fs.FS, fp string) (s sound.Sound, err error)
 }
 
 // Constructor for the [Cubism] struct
@@ -29,11 +33,6 @@ func NewCubism(lib string) (c Cubism, err error) {
 
 // Load a model from model3.json
 func (c *Cubism) LoadModel(path string) (m *Model, err error) {
-	m = &Model{
-		core:    c.core,
-		opacity: 1.0,
-	}
-
 	// Get the absolute path
 	absPath, err := filepath.Abs(path)
 	if err != nil {
@@ -41,9 +40,56 @@ func (c *Cubism) LoadModel(path string) (m *Model, err error) {
 	}
 	// Get the directory
 	dir := filepath.Dir(absPath)
+	src := modelSource{
+		path: func(name string) string { return filepath.Join(dir, name) },
+		readFile: func(p string) ([]byte, error) {
+			return os.ReadFile(p)
+		},
+		loadSound: c.LoadSound,
+	}
+	return c.loadModel(src, filepath.Base(absPath))
+}
+
+// Load a model from model3.json in fsys, for example on js/wasm, where there
+// is no OS filesystem. path and the paths in model3.json are slash-separated,
+// and the paths the model returns (see [Model.GetTextures]) are paths in fsys.
+// Motion sounds are loaded with LoadSoundFS.
+func (c *Cubism) LoadModelFS(fsys fs.FS, path string) (m *Model, err error) {
+	dir := pathpkg.Dir(path)
+	src := modelSource{
+		fsys: fsys,
+		path: func(name string) string { return pathpkg.Join(dir, name) },
+		readFile: func(p string) ([]byte, error) {
+			return fs.ReadFile(fsys, p)
+		},
+	}
+	if c.LoadSoundFS != nil {
+		src.loadSound = func(fp string) (sound.Sound, error) {
+			return c.LoadSoundFS(fsys, fp)
+		}
+	}
+	return c.loadModel(src, pathpkg.Base(path))
+}
+
+// modelSource is where loadModel reads a model's files from.
+type modelSource struct {
+	// fsys is nil when the files are read from the OS filesystem.
+	fsys fs.FS
+	// path resolves a path written in model3.json.
+	path      func(name string) string
+	readFile  func(path string) ([]byte, error)
+	loadSound func(fp string) (sound.Sound, error)
+}
+
+func (c *Cubism) loadModel(src modelSource, jsonName string) (m *Model, err error) {
+	m = &Model{
+		core:    c.core,
+		opacity: 1.0,
+		fsys:    src.fsys,
+	}
 
 	// Read model3.json
-	buf, err := os.ReadFile(absPath)
+	buf, err := src.readFile(src.path(jsonName))
 	if err != nil {
 		return
 	}
@@ -55,18 +101,21 @@ func (c *Cubism) LoadModel(path string) (m *Model, err error) {
 
 	// Get the version information
 	m.version = mj.Version
-	// Convert the path of the texture image to an absolute path
+	// Resolve the paths of the texture images
 	m.textures = mj.FileReferences.Textures
 	for i := range m.textures {
-		m.textures[i] = filepath.Join(dir, m.textures[i])
+		m.textures[i] = src.path(m.textures[i])
 	}
 
 	m.groups = mj.Groups
 	m.hitAreas = mj.HitAreas
 
 	// Load the moc3 file
-	moc3Path := filepath.Join(dir, mj.FileReferences.Moc)
-	m.moc, err = c.core.LoadMoc(moc3Path)
+	mocBuf, err := src.readFile(src.path(mj.FileReferences.Moc))
+	if err != nil {
+		return
+	}
+	m.moc, err = c.core.LoadMoc(mocBuf)
 	if err != nil {
 		return
 	}
@@ -95,8 +144,7 @@ func (c *Cubism) LoadModel(path string) (m *Model, err error) {
 
 	// Load the physics settings if they exist
 	if mj.FileReferences.Physics != "" {
-		physicsPath := filepath.Join(dir, mj.FileReferences.Physics)
-		buf, err = os.ReadFile(physicsPath)
+		buf, err = src.readFile(src.path(mj.FileReferences.Physics))
 		if err != nil {
 			return
 		}
@@ -107,8 +155,7 @@ func (c *Cubism) LoadModel(path string) (m *Model, err error) {
 
 	// Load the pose settings if they exist
 	if mj.FileReferences.Pose != "" {
-		posePath := filepath.Join(dir, mj.FileReferences.Pose)
-		buf, err = os.ReadFile(posePath)
+		buf, err = src.readFile(src.path(mj.FileReferences.Pose))
 		if err != nil {
 			return
 		}
@@ -119,8 +166,7 @@ func (c *Cubism) LoadModel(path string) (m *Model, err error) {
 
 	// Load the display info settings if they exist
 	if mj.FileReferences.DisplayInfo != "" {
-		displayInfoPath := filepath.Join(dir, mj.FileReferences.DisplayInfo)
-		buf, err = os.ReadFile(displayInfoPath)
+		buf, err = src.readFile(src.path(mj.FileReferences.DisplayInfo))
 		if err != nil {
 			return
 		}
@@ -131,8 +177,7 @@ func (c *Cubism) LoadModel(path string) (m *Model, err error) {
 
 	// Load the expressions
 	for _, exp := range mj.FileReferences.Expressions {
-		expPath := filepath.Join(dir, exp.File)
-		buf, err = os.ReadFile(expPath)
+		buf, err = src.readFile(src.path(exp.File))
 		if err != nil {
 			return
 		}
@@ -149,8 +194,7 @@ func (c *Cubism) LoadModel(path string) (m *Model, err error) {
 	for name, motions := range mj.FileReferences.Motions {
 		m.motions[name] = []motion.Motion{}
 		for _, motion := range motions {
-			motionPath := filepath.Join(dir, motion.File)
-			buf, err = os.ReadFile(motionPath)
+			buf, err = src.readFile(src.path(motion.File))
 			if err != nil {
 				return
 			}
@@ -161,12 +205,12 @@ func (c *Cubism) LoadModel(path string) (m *Model, err error) {
 			fp := filepath.Base(motion.File)
 			motion := mtnJson.ToMotion(fp, motion.FadeInTime, motion.FadeOutTime, motion.Sound)
 			if motion.Sound != "" {
-				soundPath := filepath.Join(dir, motion.Sound)
-				// If LoadSound is nil, don't play the sound
-				if c.LoadSound == nil {
+				soundPath := src.path(motion.Sound)
+				// If no sound loader is set, don't play the sound
+				if src.loadSound == nil {
 					motion.LoadedSound, err = disabled.LoadSound(soundPath)
 				} else {
-					motion.LoadedSound, err = c.LoadSound(soundPath)
+					motion.LoadedSound, err = src.loadSound(soundPath)
 				}
 				if err != nil {
 					return
@@ -178,8 +222,7 @@ func (c *Cubism) LoadModel(path string) (m *Model, err error) {
 
 	// Load user data if it exists
 	if mj.FileReferences.UserData != "" {
-		userDataPath := filepath.Join(dir, mj.FileReferences.UserData)
-		buf, err = os.ReadFile(userDataPath)
+		buf, err = src.readFile(src.path(mj.FileReferences.UserData))
 		if err != nil {
 			return
 		}

@@ -15,7 +15,7 @@ go get -u github.com/aethiopicuschan/cubism-go
 ## Requirements
 
 - Go 1.27.1 or later
-- Dynamic library for Cubism Core
+- Dynamic library for Cubism Core (Cubism Core for Web on js/wasm)
 - Live2D model
 
 Core 5.x and 6.x libraries are selected automatically by their version.
@@ -39,6 +39,30 @@ Moreover, there are several implementations available for audio playback:
   - An implementation that disables audio playback
 
 You can also implement your own version of these.
+
+## WebAssembly
+
+On js/wasm, cubism-go calls Cubism Core for Web (`live2dcubismcore.js` from the
+Cubism SDK for Web) instead of a dynamic library. Load it before the Go program
+starts, then pass `""` (or the name of its global object, `Live2DCubismCore` by
+default) to `NewCubism`.
+
+```html
+<script src="live2dcubismcore.min.js"></script>
+<script src="wasm_exec.js"></script>
+```
+
+There is no OS filesystem in the browser, so load models from an `fs.FS`, such as
+an `embed.FS`, with `LoadModelFS`. The `renderer/ebitengine` package loads the
+textures from the same `fs.FS`.
+
+```go
+c, err := cubism.NewCubism("")
+m, err := c.LoadModelFS(models, "Haru/Haru.model3.json")
+```
+
+Motion sounds of such models are loaded with `Cubism.LoadSoundFS`. `sound/normal`
+and `sound/delay` do not build for js/wasm.
 
 ## Development
 
